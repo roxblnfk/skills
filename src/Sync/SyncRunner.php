@@ -537,6 +537,7 @@ final class SyncRunner
             CiEnvironment::detected(),
             persist: true,
             all: $mode->installed || !$mode->changedOnly,
+            readCache: !$mode->noCache,
             onAudit: static function (AuditSubject $subject) use ($io): void {
                 $io->writeError('[audit] auditing ' . OutputFormatter::escape($subject->label()), true, IOInterface::VERY_VERBOSE);
             },

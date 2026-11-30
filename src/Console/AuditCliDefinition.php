@@ -75,6 +75,13 @@ final class AuditCliDefinition
                 'Audit the skills installed in the target instead of the donors\' copies.',
             )
             ->addOption(
+                'no-cache',
+                null,
+                InputOption::VALUE_NONE,
+                'Run every step again instead of reusing cached verdicts; the fresh verdicts '
+                . 'replace the cached ones.',
+            )
+            ->addOption(
                 'discovery',
                 $discoveryShortFlag ? 'd' : null,
                 InputOption::VALUE_NONE,
@@ -115,6 +122,7 @@ final class AuditCliDefinition
             auditOnly: new AuditOnly(
                 changedOnly: (bool) $input->getOption('changed'),
                 installed: (bool) $input->getOption('installed'),
+                noCache: (bool) $input->getOption('no-cache'),
             ),
         );
     }

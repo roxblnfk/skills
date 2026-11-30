@@ -30,6 +30,8 @@ final class AuditPipeline
      * @param bool $ci whether the run happens in a CI job
      * @param (\Closure(): \DateTimeImmutable)|null $clock
      * @param (\Closure(int): void)|null $sleep waits the given milliseconds between retries
+     * @param bool $readCache when `false`, every step runs again; new verdicts still replace
+     *        the cached ones
      */
     public function __construct(
         private readonly AuditConfig $config,
@@ -38,6 +40,7 @@ final class AuditPipeline
         private readonly bool $ci = false,
         ?\Closure $clock = null,
         ?\Closure $sleep = null,
+        private readonly bool $readCache = true,
     ) {
         $this->clock = $clock ?? static fn(): \DateTimeImmutable => new \DateTimeImmutable();
         $this->sleep = $sleep ?? static function (int $ms): void {
@@ -59,14 +62,14 @@ final class AuditPipeline
         foreach ($this->steps as $step) {
             $config = $step->config;
             $auditor = $step->auditor;
-            $hit = $this->cache->find(
+            $hit = $this->readCache ? $this->cache->find(
                 $subject->contentHash,
                 $config->id,
                 $auditor->fingerprint(),
                 $auditor->version(),
                 $config->ttl,
                 ($this->clock)(),
-            );
+            ) : null;
             if ($hit !== null) {
                 $verdicts[] = $hit;
                 $cached[] = $config->id;

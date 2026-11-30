@@ -37,6 +37,7 @@ final class AuditGate
      * @param bool $persist whether new verdicts are written to the cache file
      * @param bool $all audit unchanged skills too, instead of passing them untouched
      * @param (\Closure(AuditSubject): void)|null $onAudit called before each skill is audited
+     * @param bool $readCache when `false`, cached verdicts are ignored and replaced by fresh ones
      */
     public function filter(
         AuditConfig $config,
@@ -48,6 +49,7 @@ final class AuditGate
         bool $persist,
         bool $all = false,
         ?\Closure $onAudit = null,
+        bool $readCache = true,
     ): AuditGateResult {
         $warnings = [];
         $cacheFile = Path::create($config->cache);
@@ -58,7 +60,7 @@ final class AuditGate
         if ($cache->loadError !== null) {
             $warnings[] = \sprintf('%s %s; it is rebuilt from this run', $config->cache, $cache->loadError);
         }
-        $pipeline = new AuditPipeline($config, $this->factory->steps($config), $cache, $ci);
+        $pipeline = new AuditPipeline($config, $this->factory->steps($config), $cache, $ci, readCache: $readCache);
 
         $allowed = [];
         $outcomes = [];

@@ -209,6 +209,31 @@ final class SkillsAuditTest
         Assert::true(\is_file(self::CACHE_FILE));
     }
 
+    #[WithSkillsJson(['sources' => self::SOURCES, 'audit' => ['steps' => [['type' => 'rules']]]])]
+    public function noCacheRerunsEveryStepAndReplacesTheCachedVerdicts(): void
+    {
+        $this->composer('skills:audit --from=dir');
+        // Turn the cached pass of audit-clean into a fail, so a run reading the cache blocks it.
+        /** @var array{format: int, verdicts: array<string, array<string, array{status: string}>>} $cache */
+        $cache = \json_decode((string) \file_get_contents(self::CACHE_FILE), true);
+        foreach ($cache['verdicts'] as $hash => $byStep) {
+            if ($byStep['rules']['status'] === 'pass') {
+                $cache['verdicts'][$hash]['rules']['status'] = 'fail';
+            }
+        }
+        \file_put_contents(self::CACHE_FILE, \json_encode($cache));
+
+        $cached = $this->composer('skills:audit --from=dir');
+        Assert::true(\str_contains($this->output($cached), '2 skill(s) audited, 2 blocked'), $this->output($cached));
+
+        $fresh = $this->composer('skills:audit --from=dir --no-cache');
+        Assert::true(\str_contains($this->output($fresh), '2 skill(s) audited, 1 blocked'), $this->output($fresh));
+        Assert::false(\str_contains($this->output($fresh), '[cached]'), $this->output($fresh));
+
+        $again = $this->composer('skills:audit --from=dir');
+        Assert::true(\str_contains($this->output($again), '2 skill(s) audited, 1 blocked'), 'the fresh verdict replaced the tampered one: ' . $this->output($again));
+    }
+
     #[WithSkillsJson(['sources' => self::SOURCES])]
     public function auditOfInstalledSkillsReadsTheTarget(): void
     {

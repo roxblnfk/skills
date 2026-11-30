@@ -170,6 +170,9 @@ nothing but the cache.
 - By default every such skill is audited; `--changed` limits it to the new and changed
   ones, as a sync does; `--installed` audits the copies in the target instead, hand-written
   skills included.
+- `--no-cache` runs every step again instead of reusing cached verdicts, and the fresh
+  verdicts replace the cached ones — for a model or prompt change the fingerprint does
+  not see, or a registry verdict refreshed before its `ttl`.
 - Without an `audit` block it runs the built-in rules alone.
 - Prints one line per skill and `[audit] N skill(s) audited, M blocked`; exits `1` when a
   skill is blocked.

@@ -142,7 +142,7 @@ composer skills:show   [<package>...] [options]   # alias: skills:s
 composer skills:add    <input> [options]          # alias: skills:a
 composer skills:validate [--fetch] [--json]
 composer skills:lint [<path>...] [--json]
-composer skills:audit [<package>...] [--changed|--installed]
+composer skills:audit [<package>...] [--changed|--installed] [--no-cache]
 ```
 
 `skills:update` copies skills into the target directory. `skills:show` is read-only — it lists

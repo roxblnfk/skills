@@ -117,6 +117,23 @@ final class AuditPipelineTest
         Assert::same($outcome->status, OutcomeStatus::Passed);
     }
 
+    public function withoutReadingTheCacheAValidVerdictIsRerunAndReplaced(): void
+    {
+        $this->cache->store(self::verdict('rules', VerdictStatus::Fail, $this->now->modify('-1 hour')));
+        $auditor = ScriptedAuditor::returning(VerdictStatus::Pass);
+
+        $outcome = $this->pipeline([self::step('rules', $auditor)], new AuditConfig([]), readCache: false)
+            ->audit(self::subject());
+
+        Assert::same($auditor->calls, 1);
+        Assert::same($outcome->cached, []);
+        Assert::same($outcome->status, OutcomeStatus::Passed);
+        $stored = $this->cache->find('hash', 'rules', 'fp', null, null, $this->now);
+        Assert::notNull($stored);
+        Assert::same($stored->status, VerdictStatus::Pass);
+        Assert::same($stored->auditedAt, $this->now);
+    }
+
     public function aCachedVerdictReachingFailOnBlocks(): void
     {
         $this->cache->store(self::verdict('rules', VerdictStatus::Fail, $this->now));
@@ -392,7 +409,7 @@ final class AuditPipelineTest
     /**
      * @param list<AuditStep> $steps
      */
-    private function pipeline(array $steps, AuditConfig $config, bool $ci = false): AuditPipeline
+    private function pipeline(array $steps, AuditConfig $config, bool $ci = false, bool $readCache = true): AuditPipeline
     {
         return new AuditPipeline(
             $config,
@@ -403,6 +420,7 @@ final class AuditPipelineTest
             function (int $ms): void {
                 $this->sleeps[] = $ms;
             },
+            $readCache,
         );
     }
 }
