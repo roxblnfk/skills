@@ -38,6 +38,14 @@ enum MergeStrategy
     case Dependencies;
 
     /**
+     * Key-by-key merge of the `audit` object: every key overrides, except
+     * that a `steps` or `exclude` list holding `"..."` has the lower list
+     * spliced in at that position, so `["...", x]` appends and
+     * `[x, "..."]` prepends.
+     */
+    case Audit;
+
+    /**
      * Deprecated key accepted only in the base layer; an upper layer
      * carrying it is rejected.
      */

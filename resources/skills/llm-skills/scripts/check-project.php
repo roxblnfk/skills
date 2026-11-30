@@ -31,7 +31,7 @@ final class ProjectChecker
 {
     /** Keys of skills.json when no schema file is reachable. */
     private const EMBEDDED_KEYS = ['$schema', 'target', 'aliases', 'discovery', 'auto-sync', 'clean', 'path-from-root',
-        'dependencies', 'vendor-sources', 'sources'];
+        'dependencies', 'vendor-sources', 'sources', 'audit'];
 
     /** Deprecated keys still accepted in skills.json, with their replacement. */
     private const DEPRECATED = [
@@ -304,6 +304,76 @@ final class ProjectChecker
         foreach (['sources', 'remote'] as $key) {
             if (isset($cfg[$key]) && !$inline) {
                 $this->checkSources($cfg[$key], $key, $rel, $text);
+            }
+        }
+        if (\array_key_exists('audit', $cfg) && !$inline) {
+            $this->checkAudit($cfg['audit'], $rel, $at('audit'));
+        }
+    }
+
+    /**
+     * Mirrors the shape rules llm/skills applies to the "audit" block; "..." items stand for
+     * the shared list in skills.local.json and are accepted anywhere.
+     */
+    private function checkAudit(mixed $audit, string $rel, ?int $line): void
+    {
+        $r = $this->report;
+        $bad = static function (string $what) use ($r, $rel, $line): void {
+            $r->error($rel, $line, 'audit-invalid', "audit.$what; llm/skills aborts on it, fix the value");
+        };
+        if (!\is_array($audit) || ($audit !== [] && \array_is_list($audit))) {
+            $bad('must be an object such as {"steps": [{"type": "rules"}]}');
+
+            return;
+        }
+        foreach (\array_diff(\array_keys($audit), ['steps', 'cache', 'run-in-ci', 'exclude', 'fail-on']) as $key) {
+            $bad("$key is not a known key (allowed: steps, cache, run-in-ci, exclude, fail-on)");
+        }
+        if (\array_key_exists('cache', $audit) && (!\is_string($audit['cache']) || \trim($audit['cache']) === '')) {
+            $bad('cache must be a non-empty path');
+        }
+        if (\array_key_exists('run-in-ci', $audit) && !\is_bool($audit['run-in-ci'])) {
+            $bad('run-in-ci must be true or false');
+        }
+        if (\array_key_exists('fail-on', $audit) && !\in_array($audit['fail-on'], ['unknown', 'warn', 'fail'], true)) {
+            $bad('fail-on must be "unknown", "warn" or "fail"');
+        }
+        foreach (['steps', 'exclude'] as $list) {
+            if (\array_key_exists($list, $audit) && (!\is_array($audit[$list]) || !\array_is_list($audit[$list]))) {
+                $bad("$list must be a list");
+            }
+        }
+        $keys = [
+            'rules' => ['builtin', 'patterns', 'words'],
+            'command' => ['run', 'prompt', 'timeout'],
+            'skills-sh' => ['providers', 'legacy-fallback'],
+        ];
+        $ids = [];
+        foreach (\is_array($audit['steps'] ?? null) ? $audit['steps'] : [] as $i => $step) {
+            if ($step === '...') {
+                continue;
+            }
+            $type = \is_array($step) ? ($step['type'] ?? null) : null;
+            if (!\is_string($type) || !isset($keys[$type])) {
+                $bad("steps[$i] must be an object whose \"type\" is \"rules\", \"command\" or \"skills-sh\"");
+                continue;
+            }
+            foreach (\array_diff(\array_keys($step), ['type', 'id', 'required', 'ttl', 'retry', ...$keys[$type]]) as $key) {
+                $bad("steps[$i].$key is not a key of a \"$type\" step");
+            }
+            $id = $step['id'] ?? $type;
+            if (isset($ids[$id])) {
+                $bad("steps[$i] repeats the step id \"$id\"; give it a distinct \"id\"");
+            }
+            $ids[$id] = true;
+            if ($type === 'command' && (!\is_array($step['run'] ?? null) || !\array_is_list($step['run']) || $step['run'] === [])) {
+                $bad("steps[$i].run must be a non-empty list of the program and its arguments");
+            }
+            foreach (\is_array($step['patterns'] ?? null) ? $step['patterns'] : [] as $j => $p) {
+                $regex = \is_array($p) ? ($p['regex'] ?? null) : $p;
+                if (!\is_string($regex) || $regex === '' || @\preg_match('~' . \preg_replace('/(?<!\\\\)((?:\\\\\\\\)*)~/', '$1\\~', $regex) . '~u', '') === false) {
+                    $bad("steps[$i].patterns[$j] is not a valid regular expression");
+                }
             }
         }
     }

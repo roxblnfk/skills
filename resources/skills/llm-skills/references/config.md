@@ -46,6 +46,7 @@ every command (exit 1). Add the schema for editor support:
 | `dependencies` | object | `{}` | Per manager: `composer` → `bool` or `{enabled, trusted, trusted-replace}` |
 | `vendor-sources` | bool | `true` | Honour external repositories that installed packages declare in `extra.skills.sources` |
 | `sources` | object[] | `[]` | The project's own donors — see [sources.md](sources.md) |
+| `audit` | object | unset | Steps new and changed skills pass before they are installed — see [audit-gate.md](audit-gate.md) |
 
 Trust keys (`dependencies.composer.trusted`, `trusted-replace`, `vendor-sources`) are
 explained in [security.md](security.md). `dependencies.npm` / `dependencies.go` are
@@ -73,6 +74,7 @@ Merge rules over the shared file:
 | `sources` | Union by identity (`from` + `host` + package/path); a local entry with a shared identity replaces it — `"skills": []` disables a shared donor for you |
 | `dependencies.<id>.trusted` | Union |
 | `dependencies.<id>.enabled`, `.trusted-replace` | Local value wins |
+| `audit.*` | Local value wins; `"..."` in `steps` / `exclude` splices in the shared list ([audit-gate.md](audit-gate.md#personal-overrides)) |
 
 Local `trusted-replace` and `vendor-sources` can re-open trust the team closed — see
 [security.md](security.md#personal-overrides) before writing either. Rejected in the

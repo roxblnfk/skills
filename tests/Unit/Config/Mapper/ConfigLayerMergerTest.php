@@ -319,6 +319,115 @@ final class ConfigLayerMergerTest
         );
     }
 
+    public function auditStepsWithoutInheritReplaceTheBase(): void
+    {
+        $merged = $this->mergeLocal(
+            ['audit' => ['steps' => [['type' => 'rules']], 'cache' => 'shared.json']],
+            ['audit' => ['steps' => [['type' => 'skills-sh']]]],
+        );
+
+        Assert::same($merged->values['audit'], ['steps' => [['type' => 'skills-sh']], 'cache' => 'shared.json']);
+        Assert::same($merged->changes[0]->summary, ['audit.steps']);
+        Assert::same($merged->changes[0]->changedKeys, ['audit']);
+    }
+
+    public function auditStepsWithInheritFirstAppendToTheBase(): void
+    {
+        $merged = $this->mergeLocal(
+            ['audit' => ['steps' => [['type' => 'rules']]]],
+            ['audit' => ['steps' => ['...', ['type' => 'skills-sh']]]],
+        );
+
+        Assert::same($merged->values['audit'], ['steps' => [['type' => 'rules'], ['type' => 'skills-sh']]]);
+        Assert::same($merged->changes[0]->summary, ['audit.steps +1']);
+    }
+
+    public function auditStepsWithInheritLastPrependToTheBase(): void
+    {
+        $merged = $this->mergeLocal(
+            ['audit' => ['steps' => [['type' => 'rules'], ['type' => 'skills-sh']]]],
+            ['audit' => ['steps' => [['type' => 'command', 'run' => ['x']], '...']]],
+        );
+
+        Assert::same($merged->values['audit'], ['steps' => [
+            ['type' => 'command', 'run' => ['x']],
+            ['type' => 'rules'],
+            ['type' => 'skills-sh'],
+        ]]);
+        Assert::same($merged->changes[0]->summary, ['audit.steps +1']);
+    }
+
+    public function auditExcludeIsSplicedLikeSteps(): void
+    {
+        $appended = $this->mergeLocal(
+            ['audit' => ['exclude' => ['acme/*']]],
+            ['audit' => ['exclude' => ['...', 'beta/*', 'gamma/*']]],
+        );
+        $prepended = $this->mergeLocal(
+            ['audit' => ['exclude' => ['acme/*']]],
+            ['audit' => ['exclude' => ['beta/*', '...']]],
+        );
+        $replaced = $this->mergeLocal(
+            ['audit' => ['exclude' => ['acme/*']]],
+            ['audit' => ['exclude' => ['beta/*']]],
+        );
+
+        Assert::same($appended->values['audit'], ['exclude' => ['acme/*', 'beta/*', 'gamma/*']]);
+        Assert::same($appended->changes[0]->summary, ['audit.exclude +2']);
+        Assert::same($prepended->values['audit'], ['exclude' => ['beta/*', 'acme/*']]);
+        Assert::same($replaced->values['audit'], ['exclude' => ['beta/*']]);
+        Assert::same($replaced->changes[0]->summary, ['audit.exclude']);
+    }
+
+    public function auditInheritAloneKeepsTheBaseWithoutAChange(): void
+    {
+        $merged = $this->mergeLocal(
+            ['audit' => ['steps' => [['type' => 'rules']]]],
+            ['audit' => ['steps' => ['...']]],
+        );
+
+        Assert::same($merged->values['audit'], ['steps' => [['type' => 'rules']]]);
+        Assert::same($merged->changes[0]->summary, []);
+    }
+
+    public function auditScalarKeysAreOverridden(): void
+    {
+        $merged = $this->mergeLocal(
+            ['audit' => ['steps' => [['type' => 'rules']], 'fail-on' => 'fail', 'cache' => 'a.json']],
+            ['audit' => ['fail-on' => 'warn', 'run-in-ci' => true, 'cache' => 'a.json']],
+        );
+
+        Assert::same($merged->values['audit'], [
+            'steps' => [['type' => 'rules']],
+            'fail-on' => 'warn',
+            'cache' => 'a.json',
+            'run-in-ci' => true,
+        ]);
+        Assert::same($merged->changes[0]->summary, ['audit.fail-on=warn', 'audit.run-in-ci=true']);
+    }
+
+    public function anAuditBlockAddedLocallyIsReportedAsAWhole(): void
+    {
+        $merged = $this->mergeLocal(
+            ['target' => '.agents/skills'],
+            ['audit' => ['steps' => [['type' => 'rules']]]],
+        );
+
+        Assert::same($merged->values['audit'], ['steps' => [['type' => 'rules']]]);
+        Assert::same($merged->changes[0]->summary, ['audit']);
+        Assert::same($merged->changes[0]->describe(), 'skills.local.json: audit');
+    }
+
+    public function anEqualAuditBlockIsNotAChange(): void
+    {
+        $audit = ['steps' => [['type' => 'rules']], 'fail-on' => 'warn'];
+
+        $merged = $this->mergeLocal(['audit' => $audit], ['audit' => $audit]);
+
+        Assert::same($merged->values['audit'], $audit);
+        Assert::same($merged->changes[0]->summary, []);
+    }
+
     /**
      * @param array<string, mixed> $base
      * @param array<string, mixed> $local

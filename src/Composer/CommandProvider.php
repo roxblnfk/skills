@@ -6,6 +6,7 @@ namespace LLM\Skills\Composer;
 
 use Composer\Plugin\Capability\CommandProvider as CommandProviderCapability;
 use LLM\Skills\Composer\Command\Add;
+use LLM\Skills\Composer\Command\Audit;
 use LLM\Skills\Composer\Command\Init;
 use LLM\Skills\Composer\Command\Lint;
 use LLM\Skills\Composer\Command\Show;
@@ -42,6 +43,7 @@ final class CommandProvider implements CommandProviderCapability
             new Add(),
             new Validate(),
             new Lint(),
+            new Audit(),
         ];
     }
 }

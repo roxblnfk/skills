@@ -48,6 +48,8 @@ final class DonorDiscoveryResult
      * @param list<MalformedDonor> $malformed
      * @param list<VendorConfig> $discoverable
      * @param list<SourceFailure> $failures
+     * @param array<non-empty-string, PackageOrigin> $origins where each installed package
+     *        that may donate skills is published, keyed by package name
      *
      * @psalm-mutation-free
      */
@@ -57,5 +59,6 @@ final class DonorDiscoveryResult
         public readonly array $malformed = [],
         public readonly array $discoverable = [],
         public readonly array $failures = [],
+        public readonly array $origins = [],
     ) {}
 }

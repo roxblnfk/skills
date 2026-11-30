@@ -10,6 +10,7 @@ use LLM\Skills\Config\Mapper\VendorConfigMapper;
 use LLM\Skills\Config\VendorConfig;
 use LLM\Skills\Discovery\DonorDiscoveryResult;
 use LLM\Skills\Discovery\MalformedDonor;
+use LLM\Skills\Discovery\PackageOrigin;
 use LLM\Skills\Discovery\Provider\DonorProvider;
 use LLM\Skills\Discovery\SourceFailure;
 
@@ -85,6 +86,8 @@ final class SourceProvider implements DonorProvider
         /** @var list<SourceFailure> $failures */
         $failures = [];
         $malformed = [];
+        /** @var array<non-empty-string, PackageOrigin> $origins */
+        $origins = [];
 
         // Active source but no fetcher wired — one warning is more
         // useful than one-per-ref, since the misconfiguration is global,
@@ -128,8 +131,14 @@ final class SourceProvider implements DonorProvider
                 continue;
             }
 
+            // A GitHub archive URL names the repository the donor is published from;
+            // whether that repository is public is left to whoever needs to know.
+            $origin = PackageOrigin::fromUrls([$ref->url], null);
             foreach ($this->buildDonor($ref, $path, $target, $failures, $malformed) as $donor) {
                 $donors[] = $donor;
+                if ($origin->repository !== null) {
+                    $origins[$donor->packageName] = $origin;
+                }
             }
         }
 
@@ -151,6 +160,7 @@ final class SourceProvider implements DonorProvider
             warnings: [],
             malformed: $malformed,
             failures: $failures,
+            origins: $origins,
         );
     }
 

@@ -51,6 +51,7 @@ if (!\in_array(PHP_SAPI, ['cli', 'micro'], true)) {
             'add' => static fn() => new \LLM\Skills\Console\Command\Add(),
             'validate' => static fn() => new \LLM\Skills\Console\Command\Validate(),
             'lint' => static fn() => new \LLM\Skills\Console\Command\Lint(),
+            'audit' => static fn() => new \LLM\Skills\Console\Command\Audit(),
         ]),
     );
     $application->setDefaultCommand('update', false);

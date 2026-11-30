@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace LLM\Skills\Tests\Unit\Config\Mapper;
 
 use Internal\Path;
+use LLM\Skills\Audit\Config\ExcludeRule;
+use LLM\Skills\Audit\Config\StepConfig;
+use LLM\Skills\Audit\VerdictStatus;
 use LLM\Skills\Config\Exception\MalformedProjectConfig;
 use LLM\Skills\Config\Mapper\ProjectConfigMapper;
 use LLM\Skills\Config\ProjectConfig;
@@ -1692,6 +1695,107 @@ final class ProjectConfigMapperTest
         );
 
         Assert::same($resolution->ignoredInlineKeys, []);
+    }
+
+    // ── audit block ──
+
+    public function auditDefaultsToNull(): void
+    {
+        $this->writeSkillsJson(['target' => '.agents/skills']);
+
+        $config = (new ProjectConfigMapper())->forProject(Path::create($this->tmp), null)->config;
+
+        Assert::null($config->audit);
+    }
+
+    public function auditInSkillsJsonIsMapped(): void
+    {
+        $this->writeSkillsJson(['audit' => [
+            'steps' => [['type' => 'rules'], ['type' => 'skills-sh', 'required' => true]],
+            'fail-on' => 'warn',
+            'exclude' => ['acme/*'],
+        ]]);
+
+        $audit = (new ProjectConfigMapper())->forProject(Path::create($this->tmp), null)->config->audit;
+
+        Assert::notNull($audit);
+        Assert::same(\array_map(static fn(StepConfig $s): string => $s->id, $audit->steps), ['rules', 'skills-sh']);
+        Assert::true($audit->steps[1]->required);
+        Assert::same($audit->failOn, VerdictStatus::Warn);
+        Assert::equals($audit->exclude, [new ExcludeRule('acme/*')]);
+    }
+
+    public function auditErrorsNameTheFile(): void
+    {
+        $this->writeSkillsJson(['audit' => ['fail-on' => 'pass']]);
+
+        Expect::exception(MalformedProjectConfig::class)
+            ->withMessageContaining('skills.json')
+            ->withMessageContaining('fail-on must be one of');
+
+        (new ProjectConfigMapper())->forProject(Path::create($this->tmp), null);
+    }
+
+    public function inlineAuditIsIgnored(): void
+    {
+        $config = (new ProjectConfigMapper())->fromExtra(['skills' => ['audit' => ['steps' => [['type' => 'rules']]]]]);
+
+        Assert::null($config->audit);
+    }
+
+    public function malformedInlineAuditIsIgnored(): void
+    {
+        $config = (new ProjectConfigMapper())->fromExtra(['skills' => ['audit' => 'nonsense']]);
+
+        Assert::null($config->audit);
+    }
+
+    public function auditSurvivesTheWithers(): void
+    {
+        $this->writeSkillsJson(['audit' => ['fail-on' => 'unknown']]);
+        $config = (new ProjectConfigMapper())->forProject(Path::create($this->tmp), null)->config;
+
+        Assert::same($config->withTarget('other/skills')->audit, $config->audit);
+        Assert::same($config->withAliases(['.claude/skills'])->audit, $config->audit);
+        Assert::same($config->withOrigins([])->audit, $config->audit);
+    }
+
+    public function forProjectExtendsSharedAuditStepsFromTheLocalFile(): void
+    {
+        $this->writeSkillsJson(['audit' => [
+            'steps' => [['type' => 'rules']],
+            'exclude' => ['acme/*'],
+            'cache' => 'shared-audit.json',
+        ]]);
+        $this->writeLocalJson(['audit' => [
+            'steps' => ['...', ['type' => 'command', 'id' => 'mine', 'run' => ['my-audit']]],
+            'exclude' => ['beta/*', '...'],
+            'fail-on' => 'warn',
+        ]]);
+
+        $resolution = (new ProjectConfigMapper())->forProject(Path::create($this->tmp), null);
+        $audit = $resolution->config->audit;
+
+        Assert::notNull($audit);
+        Assert::same(\array_map(static fn(StepConfig $s): string => $s->id, $audit->steps), ['rules', 'mine']);
+        Assert::equals($audit->exclude, [new ExcludeRule('beta/*'), new ExcludeRule('acme/*')]);
+        Assert::same($audit->cache, 'shared-audit.json');
+        Assert::same($audit->failOn, VerdictStatus::Warn);
+        Assert::same(
+            $resolution->layers[0]->describe(),
+            'skills.local.json: audit.steps +1, audit.exclude +1, audit.fail-on=warn',
+        );
+    }
+
+    public function forProjectLetsTheLocalFileReplaceSharedAuditSteps(): void
+    {
+        $this->writeSkillsJson(['audit' => ['steps' => [['type' => 'rules']]]]);
+        $this->writeLocalJson(['audit' => ['steps' => [['type' => 'skills-sh']]]]);
+
+        $audit = (new ProjectConfigMapper())->forProject(Path::create($this->tmp), null)->config->audit;
+
+        Assert::notNull($audit);
+        Assert::same(\array_map(static fn(StepConfig $s): string => $s->id, $audit->steps), ['skills-sh']);
     }
 
     // ── ref flavours in sources[] ──
