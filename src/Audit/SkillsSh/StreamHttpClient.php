@@ -50,7 +50,7 @@ final class StreamHttpClient implements HttpClient
          * @psalm-suppress DeprecatedSyntax the replacement function exists only from PHP 8.4
          */
         $responseHeaders = \function_exists('http_get_last_response_headers')
-            ? (\http_get_last_response_headers() ?? [])
+            ? (http_get_last_response_headers() ?? [])
             : $http_response_header;
         if ($body === false || $responseHeaders === []) {
             $error = \error_get_last();
