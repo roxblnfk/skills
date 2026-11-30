@@ -73,6 +73,8 @@ final class CompositeDonorProvider implements DonorProvider
         $discoverable = [];
         /** @var list<\LLM\Skills\Discovery\SourceFailure> $failures */
         $failures = [];
+        /** @var array<non-empty-string, \LLM\Skills\Discovery\PackageOrigin> $origins */
+        $origins = [];
 
         foreach ($this->children as $index => $child) {
             if (!$child->isActive($projectRoot)) {
@@ -122,6 +124,7 @@ final class CompositeDonorProvider implements DonorProvider
             foreach ($result->failures as $f) {
                 $failures[] = $f;
             }
+            $origins = \array_merge($origins, $result->origins);
         }
 
         return new DonorDiscoveryResult(
@@ -130,6 +133,7 @@ final class CompositeDonorProvider implements DonorProvider
             malformed: $malformed,
             discoverable: $discoverable,
             failures: $failures,
+            origins: $origins,
         );
     }
 

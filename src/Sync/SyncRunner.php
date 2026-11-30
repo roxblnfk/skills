@@ -6,6 +6,14 @@ namespace LLM\Skills\Sync;
 
 use Composer\IO\IOInterface;
 use Internal\Path;
+use LLM\Skills\Audit\AuditGate;
+use LLM\Skills\Audit\AuditReporter;
+use LLM\Skills\Audit\AuditSubject;
+use LLM\Skills\Audit\Config\AuditConfig;
+use LLM\Skills\Audit\Config\StepConfig;
+use LLM\Skills\Audit\VerdictStatus;
+use LLM\Skills\Composer\CiEnvironment;
+use LLM\Skills\Config\AuditOnly;
 use LLM\Skills\Config\Exception\MalformedProjectConfig;
 use LLM\Skills\Config\LayerChanges;
 use LLM\Skills\Config\Mapper\MigrationStatus;
@@ -20,6 +28,7 @@ use LLM\Skills\Discovery\DiscoveryResolver;
 use LLM\Skills\Discovery\InstalledSkill;
 use LLM\Skills\Discovery\InstalledSkillScanner;
 use LLM\Skills\Discovery\MalformedDonor;
+use LLM\Skills\Discovery\PackageOrigin;
 use LLM\Skills\Discovery\Provider\DonorProvider;
 use LLM\Skills\Discovery\Provider\ProviderId;
 use LLM\Skills\Discovery\Skill;
@@ -55,10 +64,12 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  *      asked for (via `--discovery` or a positional name) into the donor list.
  *   4. {@see SyncPlanner}: trust + filter partitioning → {@see SyncPlan}.
  *   5. {@see SkillEnumerator}: enumerate skill subdirs for approved donors.
- *   6. {@see PurgePlanner}: under `--clean`, pick the installed skills to
+ *   6. {@see AuditGate}: when `skills.json` configures an audit, drop the new
+ *      and changed skills it blocks; their installed copies stay.
+ *   7. {@see PurgePlanner}: under `--clean`, pick the installed skills to
  *      delete first; otherwise the list is empty and only the copied skills are replaced.
- *   7. {@see SyncEngine}: detect conflicts, delete, write files.
- *   8. Format the {@see SyncReport} grouped by package, add a `[failed]` row
+ *   8. {@see SyncEngine}: detect conflicts, delete, write files.
+ *   9. Format the {@see SyncReport} grouped by package, add a `[failed]` row
  *      for every donor that contributed nothing, and emit the trailing
  *      `[skip]` / `[hint]` diagnostics.
  *
@@ -80,6 +91,8 @@ final class SyncRunner
         private readonly ProjectConfigMigrator $migrator = new ProjectConfigMigrator(),
         private readonly InstalledSkillScanner $installedScanner = new InstalledSkillScanner(),
         private readonly PurgePlanner $purgePlanner = new PurgePlanner(),
+        private readonly AuditGate $auditGate = new AuditGate(),
+        private readonly AuditReporter $auditReporter = new AuditReporter(),
     ) {}
 
     /**
@@ -261,6 +274,31 @@ final class SyncRunner
             $io->writeError('<warning>[rename] ' . $notice->describe() . '</warning>');
         }
 
+        if ($options->auditOnly !== null) {
+            return $this->auditOnly($io, $project, $projectRoot, $plan->target, $enumeration->skills, $discovery->origins, $options->auditOnly);
+        }
+
+        // Skills the audit blocks are left out of the copy; their installed copies stay.
+        $incoming = $enumeration->skills;
+        /** @var array<string, true> $blocked collision keys of the blocked skills */
+        $blocked = [];
+        if ($project->audit !== null && $project->audit->steps !== []) {
+            $gate = $this->auditGate->filter(
+                $project->audit,
+                $projectRoot,
+                $plan->target,
+                $incoming,
+                $discovery->origins,
+                CiEnvironment::detected(),
+                persist: !$options->dryRun,
+            );
+            $this->auditReporter->report($io, $gate);
+            $incoming = $gate->allowed;
+            foreach ($gate->blocked() as $outcome) {
+                $blocked[SkillConflict::collisionKey($outcome->subject->name)] = true;
+            }
+        }
+
         // A clean turned on by `skills.json` covers the configured target only;
         // another `--target` directory is one the project never chose to mirror.
         $clean = CleanPolicy::resolve(
@@ -347,8 +385,11 @@ final class SyncRunner
                 $purge = $this->planPurge(
                     $io,
                     $plan,
-                    $installed,
-                    $enumeration->skills,
+                    \array_values(\array_filter(
+                        $installed,
+                        static fn(InstalledSkill $s): bool => !isset($blocked[SkillConflict::collisionKey($s->name)]),
+                    )),
+                    $incoming,
                     $options,
                     $narrowed,
                     confirm: $clean->asksFirst(),
@@ -360,7 +401,7 @@ final class SyncRunner
         }
 
         $report = $this->engine->sync(
-            $enumeration->skills,
+            $incoming,
             $plan->target,
             dryRun: $options->dryRun,
             purge: $purge,
@@ -435,9 +476,89 @@ final class SyncRunner
         // mask broken `.claude/skills` / `.cursor/skills` aliases on CI.
         // A skill the purge could not delete fails it too, when the policy says
         // so (see {@see CleanPolicy::failsOnRemovalError()}).
-        return $aliasFailed || ($report->removalFailures !== [] && $clean?->failsOnRemovalError() === true)
+        // A skill the audit blocked is a skill the project asked for and did not get.
+        return $aliasFailed || $blocked !== [] || ($report->removalFailures !== [] && $clean?->failsOnRemovalError() === true)
             ? Command::FAILURE
             : Command::SUCCESS;
+    }
+
+    /**
+     * The `skills:audit` run: audit the skills a sync would write, or the ones
+     * installed in the target, report every outcome and write nothing but the
+     * audit cache. Without an `audit` block the built-in rules run alone.
+     *
+     * @param list<Skill> $skills what a sync would write
+     * @param array<string, PackageOrigin> $origins
+     */
+    private function auditOnly(
+        IOInterface $io,
+        ProjectConfig $project,
+        Path $projectRoot,
+        Path $target,
+        array $skills,
+        array $origins,
+        AuditOnly $mode,
+    ): int {
+        $config = $project->audit;
+        if ($config === null || $config->steps === []) {
+            $io->writeError('<comment>[audit] skills.json configures no audit steps; running the built-in rules</comment>');
+            $config = new AuditConfig(
+                [new StepConfig('rules', 'rules')],
+                $config->cache ?? AuditConfig::DEFAULT_CACHE,
+                $config->runInCi ?? false,
+                $config->exclude ?? [],
+                $config->failOn ?? VerdictStatus::Fail,
+            );
+        }
+
+        if ($mode->installed) {
+            $donorSkills = [];
+            foreach ($skills as $skill) {
+                $donorSkills[SkillConflict::collisionKey($skill->name)] = $skill;
+            }
+            $skills = [];
+            foreach ($this->installedScanner->scan($target) ?? [] as $installed) {
+                $donor = $donorSkills[SkillConflict::collisionKey($installed->name)] ?? null;
+                $skills[] = new Skill(
+                    $installed->name,
+                    $donor->canonicalName ?? $installed->name,
+                    $installed->dir,
+                    $donor->packageName ?? 'installed',
+                );
+            }
+        }
+
+        $gate = $this->auditGate->filter(
+            $config,
+            $projectRoot,
+            $target,
+            $skills,
+            $origins,
+            CiEnvironment::detected(),
+            persist: true,
+            all: $mode->installed || !$mode->changedOnly,
+            onAudit: static function (AuditSubject $subject) use ($io): void {
+                $io->writeError('[audit] auditing ' . OutputFormatter::escape($subject->label()), true, IOInterface::VERY_VERBOSE);
+            },
+        );
+        foreach ($gate->warnings as $warning) {
+            $io->writeError('<warning>[audit] ' . OutputFormatter::escape($warning) . '</warning>');
+        }
+        foreach ($gate->outcomes as $outcome) {
+            $this->auditReporter->outcome($io, $outcome, listAll: true);
+        }
+
+        $blocked = \count($gate->blocked());
+        $io->write(\sprintf(
+            '%s[audit] %d skill(s) audited, %d blocked%s%s',
+            $blocked > 0 ? '<error>' : '<info>',
+            \count($gate->outcomes),
+            $blocked,
+            $gate->unchanged > 0 ? \sprintf(', %d unchanged skipped', $gate->unchanged) : '',
+            $blocked > 0 ? '</error>' : '</info>',
+        ));
+
+        return $blocked > 0 ? Command::FAILURE : Command::SUCCESS;
     }
 
     /**

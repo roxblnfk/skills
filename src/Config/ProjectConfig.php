@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace LLM\Skills\Config;
 
+use LLM\Skills\Audit\Config\AuditConfig;
 use LLM\Skills\Discovery\Provider\ProviderId;
 
 /**
@@ -80,6 +81,8 @@ final class ProjectConfig
      *         single source.
      * @param non-empty-string|null $targetOrigin config file `$target` comes from when layered
      *         files are in play; `null` for a single source and for the default target
+     * @param AuditConfig|null $audit the `skills.json` `audit` block; `null` installs skills
+     *         without an audit. Never read from inline `extra.skills`.
      *
      * @psalm-mutation-free
      */
@@ -98,6 +101,7 @@ final class ProjectConfig
         public readonly bool $clean = false,
         public readonly array $aliasOrigins = [],
         public readonly ?string $targetOrigin = null,
+        public readonly ?AuditConfig $audit = null,
     ) {}
 
     /**
@@ -162,6 +166,7 @@ final class ProjectConfig
             $this->vendorSources,
             $this->clean,
             $this->aliasOrigins,
+            audit: $this->audit,
         );
     }
 
@@ -186,6 +191,7 @@ final class ProjectConfig
             $this->vendorSources,
             $this->clean,
             targetOrigin: $this->targetOrigin,
+            audit: $this->audit,
         );
     }
 
@@ -212,6 +218,7 @@ final class ProjectConfig
             $this->clean,
             $aliasOrigins,
             $targetOrigin,
+            $this->audit,
         );
     }
 }

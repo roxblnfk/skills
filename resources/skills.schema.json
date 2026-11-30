@@ -88,9 +88,185 @@
                     { "$ref": "#/$defs/sourceByDir" }
                 ]
             }
+        },
+        "audit": {
+            "type": "object",
+            "description": "Audit gate: every new or changed skill passes these steps before a sync installs it; a blocked skill is not written and its installed copy stays. In skills.local.json the string \"...\" inside steps or exclude stands for the shared list. Read from skills.json and skills.local.json only.",
+            "additionalProperties": false,
+            "properties": {
+                "steps": {
+                    "type": "array",
+                    "description": "Steps in run order. A verdict reaching fail-on stops the remaining steps. An empty list turns the gate off.",
+                    "default": [],
+                    "items": {
+                        "oneOf": [
+                            { "const": "..." },
+                            { "$ref": "#/$defs/auditRulesStep" },
+                            { "$ref": "#/$defs/auditCommandStep" },
+                            { "$ref": "#/$defs/auditSkillsShStep" }
+                        ]
+                    }
+                },
+                "fail-on": {
+                    "enum": ["unknown", "warn", "fail"],
+                    "description": "The verdict, or a worse one, that blocks a skill. Verdicts from best to worst: pass, unknown, warn, fail.",
+                    "default": "fail"
+                },
+                "cache": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Verdict cache file, relative to the project root. Commit it to share verdicts with the team and CI.",
+                    "default": "skills-audit.cache.json"
+                },
+                "run-in-ci": {
+                    "type": "boolean",
+                    "description": "Run command and skills-sh steps where the CI variable is set. Cached verdicts are used either way; rules steps always run.",
+                    "default": false
+                },
+                "exclude": {
+                    "type": "array",
+                    "description": "Skills installed without an audit. `*` matches any run of characters.",
+                    "default": [],
+                    "items": {
+                        "oneOf": [
+                            { "type": "string", "minLength": 1, "description": "Donor name pattern, e.g. \"acme/*\"; \"...\" stands for the shared list." },
+                            {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                    "package": { "type": "string", "minLength": 1, "default": "*" },
+                                    "skill": { "type": "string", "minLength": 1 }
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
         }
     },
     "$defs": {
+        "duration": {
+            "description": "Seconds, or a number with an ms, s, m, h or d suffix.",
+            "oneOf": [
+                { "type": "integer", "minimum": 0 },
+                { "type": "string", "pattern": "^\\d+(ms|s|m|h|d)$" }
+            ]
+        },
+        "auditSeverity": {
+            "enum": ["error", "warn", "warning", "info"],
+            "default": "error"
+        },
+        "auditStepCommon": {
+            "properties": {
+                "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "description": "Step name in output and the cache; defaults to the type." },
+                "required": { "type": "boolean", "default": false, "description": "When true, a step that fails to answer (timeout, network, crash) blocks the skill; otherwise the failure is reported and the step left out." },
+                "ttl": {
+                    "description": "How long a cached verdict stays valid; null keeps it until the skill, the step configuration or the llm/skills version changes.",
+                    "oneOf": [{ "$ref": "#/$defs/duration" }, { "type": "null" }]
+                },
+                "retry": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "attempts": { "type": "integer", "minimum": 1, "maximum": 10 },
+                        "delay": { "$ref": "#/$defs/duration" },
+                        "backoff": { "type": "number", "minimum": 1 },
+                        "max-delay": { "$ref": "#/$defs/duration" }
+                    }
+                }
+            }
+        },
+        "auditRulesStep": {
+            "type": "object",
+            "description": "Offline checks: the built-in security rules and the project's own patterns and words. An error finding fails the skill, a warning warns.",
+            "required": ["type"],
+            "additionalProperties": false,
+            "properties": {
+                "type": { "const": "rules" },
+                "id": { "$ref": "#/$defs/auditStepCommon/properties/id" },
+                "required": { "$ref": "#/$defs/auditStepCommon/properties/required" },
+                "ttl": { "$ref": "#/$defs/auditStepCommon/properties/ttl" },
+                "retry": { "$ref": "#/$defs/auditStepCommon/properties/retry" },
+                "builtin": { "type": "boolean", "default": true },
+                "patterns": {
+                    "type": "array",
+                    "items": {
+                        "oneOf": [
+                            { "type": "string", "minLength": 1, "description": "Regular expression without delimiters." },
+                            {
+                                "type": "object",
+                                "required": ["regex"],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "regex": { "type": "string", "minLength": 1 },
+                                    "severity": { "$ref": "#/$defs/auditSeverity" },
+                                    "message": { "type": "string", "minLength": 1, "description": "{match} is replaced with the matched text." },
+                                    "code": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+                                    "ignore-case": { "type": "boolean", "default": false }
+                                }
+                            }
+                        ]
+                    }
+                },
+                "words": {
+                    "type": "array",
+                    "items": {
+                        "oneOf": [
+                            { "type": "string", "minLength": 1 },
+                            {
+                                "type": "object",
+                                "required": ["word"],
+                                "additionalProperties": false,
+                                "properties": {
+                                    "word": { "type": "string", "minLength": 1 },
+                                    "severity": { "$ref": "#/$defs/auditSeverity" }
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "auditCommandStep": {
+            "type": "object",
+            "description": "Runs a program, such as an LLM agent CLI, in the skill directory and reads a JSON verdict {\"status\": \"pass|warn|fail|unknown\", \"findings\": [...]} from its output.",
+            "required": ["type", "run"],
+            "additionalProperties": false,
+            "properties": {
+                "type": { "const": "command" },
+                "id": { "$ref": "#/$defs/auditStepCommon/properties/id" },
+                "required": { "$ref": "#/$defs/auditStepCommon/properties/required" },
+                "ttl": { "$ref": "#/$defs/auditStepCommon/properties/ttl" },
+                "retry": { "$ref": "#/$defs/auditStepCommon/properties/retry" },
+                "run": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "type": "string" },
+                    "description": "Program and arguments; {dir}, {name} and {package} are replaced."
+                },
+                "prompt": { "type": "string", "minLength": 1, "description": "Standard input; a built-in audit prompt when absent." },
+                "timeout": { "$ref": "#/$defs/duration", "default": 300 }
+            }
+        },
+        "auditSkillsShStep": {
+            "type": "object",
+            "description": "Verdicts skills.sh partners published for the skill. Only public GitHub repositories are looked up.",
+            "required": ["type"],
+            "additionalProperties": false,
+            "properties": {
+                "type": { "const": "skills-sh" },
+                "id": { "$ref": "#/$defs/auditStepCommon/properties/id" },
+                "required": { "$ref": "#/$defs/auditStepCommon/properties/required" },
+                "ttl": { "$ref": "#/$defs/auditStepCommon/properties/ttl" },
+                "retry": { "$ref": "#/$defs/auditStepCommon/properties/retry" },
+                "providers": {
+                    "type": "array",
+                    "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+                    "description": "Provider slugs: agent-trust-hub, socket, snyk, runlayer, zeroleaks. All when absent."
+                },
+                "legacy-fallback": { "type": "boolean", "default": true }
+            }
+        },
         "dependencyManagerConfig": {
             "type": "object",
             "description": "Per-manager configuration object. enabled toggles the dependency-tree walk; trusted extends the manager's trust list; trusted-replace makes trusted fully replace the built-in and direct-dependency trust.",

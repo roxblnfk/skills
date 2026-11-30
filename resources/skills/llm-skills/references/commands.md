@@ -14,6 +14,7 @@ what the help text leaves out.
 | `skills:add <input>` | `skills:a` | Add a `sources[]` entry, then sync it |
 | `skills:validate [--fetch]` | — | Validate the project's config, shipped skills and what a sync would install, for CI |
 | `skills:lint [<paths>...]` | — | Validate skill directories; output and fixes: [authoring.md](authoring.md#validation) |
+| `skills:audit [<packages>...]` | — | Audit what a sync would install, without installing it: [audit-gate.md](audit-gate.md#skillsaudit) |
 
 Package arguments and `--trust` take `vendor/package` or `vendor/*`
 ([security.md](security.md#granting-trust)).
@@ -29,6 +30,8 @@ Package arguments and `--trust` take `vendor/package` or `vendor/*`
 - Write-mode runs first migrate deprecated config (`[migrate]` lines).
 - A skill-name conflict aborts before anything is written.
 - Clean modes: [config.md → Clean installs](config.md#clean-installs).
+- With an `audit` block, new and changed skills pass the audit first; a blocked one is not
+  written ([audit-gate.md](audit-gate.md)).
 
 `skills:show`
 
@@ -100,14 +103,15 @@ Package arguments and `--trust` take `vendor/package` or `vendor/*`
 `0` success — including nothing to sync, a declined `--clean` prompt, and a
 `sources[]` entry that failed to fetch during `skills:update` (reported as
 `source-failed`) · `1` failure: malformed config, name conflict, alias link failure,
-refused clean, fetch error in `skills:add` · `2` invalid input: bad pattern or flag, a
+refused clean, a skill blocked by the audit, fetch error in `skills:add` · `2` invalid input: bad pattern or flag, a
 package filter matching no approved donor.
 
 ## Output tags
 
 `[copy]` / `[would copy]` · `[remove]` · `[link]` / `[would link]` · `[link-failed]` ·
 `[skip]` · `[rename]` · `[conflict]` · `[hint]` · `[warn]` (mostly under `-v`) ·
-`[failed]` · `[kept]` · `[remove-failed]` · `[local]` · `[deprecated]` · `[migrate]`.
+`[failed]` · `[kept]` · `[remove-failed]` · `[local]` · `[deprecated]` · `[migrate]` ·
+`[audit]` · `[audit-blocked]`.
 Add `-v` to see per-file warnings such as skipped symlinks and allowlist misses.
 
 ## Auto-sync
@@ -121,4 +125,4 @@ Only `post-update-cmd` migrates deprecated config.
 ## Standalone binary
 
 A `skills` binary (release assets per OS/arch) exposes the same commands as `update`
-(default), `show`, `init`, `add`, `validate`, `lint`; there `-d` is short for `--discovery`.
+(default), `show`, `init`, `add`, `validate`, `lint`, `audit`; there `-d` is short for `--discovery`.

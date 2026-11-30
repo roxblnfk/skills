@@ -11,7 +11,8 @@ privileges. A malicious or compromised package can ship prompt injection or a pa
 script, and auto-sync installs it on the next `composer install` / `update`
 ([commands.md](commands.md#auto-sync)). The plugin's defence is **trust**: a donor that is not trusted is never
 copied. Trust is decided by package **name**, per package, all-or-nothing; the content of
-trusted skills is never inspected.
+trusted skills is inspected only by an audit gate the project configures
+([audit-gate.md](audit-gate.md)).
 
 ## Who is trusted
 
@@ -127,12 +128,18 @@ What the plugin enforces regardless of trust:
 
 ## What is never checked
 
+Without an audit gate:
+
 - `SKILL.md` content beyond `name`, `description` and `metadata.internal`.
 - Scripts, binaries and archives inside a skill.
+
+Even with one:
+
 - Where a package came from: a fork or a custom repository with a trusted name is trusted.
 - Integrity of remote sources: no lockfile, no checksum, no size limit
   ([sources.md](sources.md#refs-and-caching) explains when a ref's content can change).
-- Changes between versions of a trusted package: updates are copied without a diff.
+- Changes between versions of a trusted package: updates are copied without a diff; a gate
+  checks the new content, not what changed.
 
 Cover these with [audit.md](audit.md).
 
@@ -144,3 +151,4 @@ Cover these with [audit.md](audit.md).
 | Reviewed | Default + target committed, so every skill change is a diff in review |
 | Explicit | `trusted-replace: true` with a curated `trusted` list, `"vendor-sources": false`, pinned `ref` on every source |
 | Locked | Explicit + `"auto-sync": false` + `"discovery": false`; skills change only through a deliberate, reviewed `skills:update` |
+| Audited | Any profile + an `audit` block with `rules` and a `required` LLM `command` step, and a committed verdict cache ([audit-gate.md](audit-gate.md)) |

@@ -8,3 +8,4 @@
 /local-skills-unportable/
 /local-target-host/.agents/
 /local-target-host-fallback/.agents/
+/skills-audit.cache.json

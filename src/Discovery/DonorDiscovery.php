@@ -44,6 +44,7 @@ final class DonorDiscovery
         $malformed = [];
         $discoverable = [];
         $seenPaths = [];
+        $origins = [];
 
         /** @var PackageInterface $package */
         foreach ($composer->getRepositoryManager()->getLocalRepository()->getPackages() as $package) {
@@ -65,6 +66,11 @@ final class DonorDiscovery
                 }
                 $seenPaths[$installPath] = true;
             }
+
+            $origins[$name] = PackageOrigin::fromUrls(
+                [$package->getSourceUrl(), $package->getDistUrl()],
+                $package->getNotificationUrl(),
+            );
 
             if (!VendorConfigMapper::declaresSkills($extra)) {
                 if ($installPath === null) {
@@ -101,6 +107,7 @@ final class DonorDiscovery
             warnings: $warnings,
             malformed: $malformed,
             discoverable: $discoverable,
+            origins: $origins,
         );
     }
 

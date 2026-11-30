@@ -72,6 +72,7 @@ Lightest first. All are third-party tools the user installs; ask before installi
 | Tool | Install | Run | Notes |
 |---|---|---|---|
 | `scan-skill.php` | bundled | `php <this-skill>/scripts/scan-skill.php <dir>` | Deterministic pre-screen, offline |
+| `skills:audit` | bundled | `composer skills:audit <pkg>` | The same pre-screen plus the project's audit steps, over what a sync would install ([audit-gate.md](audit-gate.md)) |
 | Cisco AI Defense skill-scanner | `uv tool install cisco-ai-skill-scanner` | `skill-scanner scan-all <dir> --recursive` | Offline and free by default (YARA, taint, `.pyc` integrity); optional LLM, VirusTotal |
 | NVIDIA SkillSpector | `uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git` | `skillspector scan <dir> --no-llm` | Static AST/taint/YARA + OSV dependency lookup; `--format sarif`; also an MCP server (`skillspector mcp`) |
 | Snyk agent-scan | none (`uvx`) | `uvx snyk-agent-scan@latest <dir>` | Needs `SNYK_TOKEN`; **sends skill content to Snyk's cloud** — confirm with the user first |
@@ -93,6 +94,9 @@ Content can change after approval. For a trusted donor:
   between versions (`vendor/<pkg>` before and after, or the repository's tag compare).
 - Remote sources: pin `ref` and re-audit when bumping it
   ([sources.md](sources.md#refs-and-caching)).
+- Any donor: an audit gate checks every new or changed skill before the sync writes it
+  ([audit-gate.md](audit-gate.md)); it complements this manual audit, it does not
+  replace it.
 
 ## Reporting
 

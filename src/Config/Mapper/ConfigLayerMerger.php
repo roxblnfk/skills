@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace LLM\Skills\Config\Mapper;
 
+use LLM\Skills\Audit\Config\AuditConfigMapper;
 use LLM\Skills\Config\Exception\MalformedProjectConfig;
 use LLM\Skills\Config\LayerChanges;
 use LLM\Skills\Discovery\Provider\ProviderId;
@@ -41,6 +42,7 @@ final class ConfigLayerMerger
         'aliases' => MergeStrategy::Union,
         ProjectConfigMapper::SOURCES_KEY => MergeStrategy::SourcesByIdentity,
         ProjectConfigMapper::DEPENDENCIES_KEY => MergeStrategy::Dependencies,
+        ProjectConfigMapper::AUDIT_KEY => MergeStrategy::Audit,
         ProjectConfigMapper::DEPRECATED_SOURCES_KEY => MergeStrategy::Rejected,
         'trusted' => MergeStrategy::Rejected,
         'trusted-replace' => MergeStrategy::Rejected,
@@ -217,6 +219,15 @@ final class ConfigLayerMerger
                     }
                     break;
 
+                case MergeStrategy::Audit:
+                    /** @psalm-suppress MixedAssignment the mapper validates the value */
+                    [$merged, $items] = self::audit($lower, $upper);
+                    if ($items !== []) {
+                        \array_push($summary, ...$items);
+                        $changedKeys[] = $key;
+                    }
+                    break;
+
                 default:
                     /** @psalm-suppress MixedAssignment the mapper validates the value */
                     $merged = $upper;
@@ -360,6 +371,62 @@ final class ConfigLayerMerger
         }
 
         return SourceEntryMapper::compositeKeyOf($entry);
+    }
+
+    /**
+     * Merge two `audit` objects key by key. The upper value of a key
+     * replaces the lower one; a `steps` or `exclude` list holding `"..."`
+     * gets the lower list spliced in at each such item. A value that is
+     * not an object replaces the other side as is, leaving the shape
+     * error to the mapper.
+     *
+     * @return array{mixed, list<non-empty-string>} merged object and the change summary items
+     *
+     * @psalm-pure
+     */
+    private static function audit(mixed $lower, mixed $upper): array
+    {
+        if (!\is_array($upper) || !\is_array($lower)) {
+            return [$upper, $lower === $upper ? [] : ['audit']];
+        }
+
+        $merged = $lower;
+        $summary = [];
+        /** @var mixed $value */
+        foreach ($upper as $key => $value) {
+            $key = (string) $key;
+            /** @var mixed $below */
+            $below = $lower[$key] ?? [];
+            if (\in_array($key, AuditConfigMapper::SPLICED_LISTS, true)
+                && \is_array($value) && \array_is_list($value)
+                && \in_array(AuditConfigMapper::INHERIT, $value, true)
+            ) {
+                $spliced = [];
+                /** @var mixed $item */
+                foreach ($value as $item) {
+                    if ($item === AuditConfigMapper::INHERIT) {
+                        \array_push($spliced, ...(\is_array($below) ? \array_values($below) : []));
+                    } else {
+                        /** @psalm-suppress MixedAssignment the mapper validates the value */
+                        $spliced[] = $item;
+                    }
+                }
+                $added = \count(\array_filter($value, static fn(mixed $item): bool => $item !== AuditConfigMapper::INHERIT));
+                if ($added > 0) {
+                    $summary[] = \sprintf('audit.%s +%d', $key, $added);
+                }
+                /** @psalm-suppress MixedAssignment the mapper validates the value */
+                $merged[$key] = $spliced;
+                continue;
+            }
+            if (!\array_key_exists($key, $lower) || $lower[$key] !== $value) {
+                $summary[] = \is_array($value) ? 'audit.' . $key : 'audit.' . $key . '=' . self::render($value);
+            }
+            /** @psalm-suppress MixedAssignment the mapper validates the value */
+            $merged[$key] = $value;
+        }
+
+        return [$merged, $summary];
     }
 
     /**

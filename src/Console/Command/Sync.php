@@ -42,6 +42,43 @@ use Symfony\Component\Console\Output\OutputInterface;
  */
 final class Sync extends Command
 {
+    /**
+     * Best-effort {@see Factory::create()}. Returns `null` when the
+     * working directory has no `composer.json` (so the runner takes the
+     * standalone path) or when bootstrap fails for any other reason.
+     *
+     * Diagnostic output for non-trivial failures is intentionally
+     * limited to a `-v` line: a missing `composer.json` is the
+     * documented standalone case, not an error, so a noisy banner
+     * would just confuse users running `skills` outside any Composer
+     * project.
+     */
+    public static function tryBootstrapComposer(ConsoleIO $io): ?Composer
+    {
+        $cwd = \getcwd() ?: '.';
+        if (!\is_file($cwd . '/composer.json')) {
+            $io->writeError(
+                \sprintf(
+                    '<comment>[warn] no composer.json at %s — Composer donor provider is inactive.</comment>',
+                    $cwd,
+                ),
+                verbosity: \Composer\IO\IOInterface::VERBOSE,
+            );
+            return null;
+        }
+
+        try {
+            return Factory::create($io, null, disablePlugins: true, disableScripts: true);
+        } catch (\Throwable $e) {
+            $io->writeError(
+                '<comment>[warn] Composer bootstrap failed, continuing without it: '
+                . $e->getMessage() . '</comment>',
+                verbosity: \Composer\IO\IOInterface::VERBOSE,
+            );
+            return null;
+        }
+    }
+
     #[\Override]
     protected function configure(): void
     {
@@ -84,42 +121,5 @@ final class Sync extends Command
             $io,
             $options,
         );
-    }
-
-    /**
-     * Best-effort {@see Factory::create()}. Returns `null` when the
-     * working directory has no `composer.json` (so the runner takes the
-     * standalone path) or when bootstrap fails for any other reason.
-     *
-     * Diagnostic output for non-trivial failures is intentionally
-     * limited to a `-v` line: a missing `composer.json` is the
-     * documented standalone case, not an error, so a noisy banner
-     * would just confuse users running `skills` outside any Composer
-     * project.
-     */
-    private static function tryBootstrapComposer(ConsoleIO $io): ?Composer
-    {
-        $cwd = \getcwd() ?: '.';
-        if (!\is_file($cwd . '/composer.json')) {
-            $io->writeError(
-                \sprintf(
-                    '<comment>[warn] no composer.json at %s — Composer donor provider is inactive.</comment>',
-                    $cwd,
-                ),
-                verbosity: \Composer\IO\IOInterface::VERBOSE,
-            );
-            return null;
-        }
-
-        try {
-            return Factory::create($io, null, disablePlugins: true, disableScripts: true);
-        } catch (\Throwable $e) {
-            $io->writeError(
-                '<comment>[warn] Composer bootstrap failed, continuing without it: '
-                . $e->getMessage() . '</comment>',
-                verbosity: \Composer\IO\IOInterface::VERBOSE,
-            );
-            return null;
-        }
     }
 }

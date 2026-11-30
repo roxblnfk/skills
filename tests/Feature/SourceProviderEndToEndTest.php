@@ -118,6 +118,12 @@ final class SourceProviderEndToEndTest
         // consulting the trust list or the direct-dep short-circuit.
         Assert::true($result->donors[0]->implicitTrust);
 
+        // The audit's skills.sh step looks the donor up by the repository it came from;
+        // its visibility is not known from the source entry.
+        Assert::same(\array_keys($result->origins), ['acme/skills']);
+        Assert::same($result->origins['acme/skills']->repository, 'acme/skills');
+        Assert::null($result->origins['acme/skills']->public);
+
         // The donor's package root is the cache path the fetcher
         // returned. Verify the extracted skill file actually landed.
         $skillFile = (string) $result->donors[0]->sourcePath()->join('hello/SKILL.md');
@@ -334,6 +340,7 @@ final class SourceProviderEndToEndTest
         Assert::same($result->donors[0]->packageName, 'acme/skills');
         Assert::same($result->donors[0]->provenance, 'gitlab');
         Assert::true($result->donors[0]->implicitTrust);
+        Assert::same($result->origins, [], 'only GitHub repositories are known to skills.sh');
 
         $skillFile = (string) $result->donors[0]->sourcePath()->join('hello/SKILL.md');
         Assert::true(\is_file($skillFile), 'extracted skill file must exist at ' . $skillFile);
@@ -603,6 +610,7 @@ final class SourceProviderEndToEndTest
             'derived name must end with /local-skills; got ' . $result->donors[0]->packageName,
         );
         Assert::false($result->donors[0]->discovered);
+        Assert::same($result->origins, []);
 
         $enum = (new \LLM\Skills\Discovery\SkillEnumerator())->enumerate($result->donors);
         $names = \array_map(static fn($s) => $s->name, $enum->skills);

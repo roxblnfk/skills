@@ -53,3 +53,6 @@ Contents: first steps · a skill did not arrive · skip reasons · messages.
 | `[warn] skipped symlink/junction` (`-v`) | Donor ships links; their content is not copied | Ask the vendor to ship real files |
 | `clean narrowed` | `clean: true` limited itself because a donor contributed nothing | Fix the failing donor |
 | `[deprecated] …` | Legacy keys in use | Run any write-mode command to migrate |
+| `[audit-blocked] <donor>:<skill>: …` (exit 1) | The audit gate rejected a new or changed skill; any installed copy is kept | Read the findings; audit by hand ([audit.md](audit.md)); if the skill is safe, add it to `audit.exclude` ([audit-gate.md](audit-gate.md#exclude)) |
+| `[audit] … step "x" failed after N attempt(s)` | A step could not answer: timeout, network, command error | Fix the step; a `required` step blocks until it answers ([audit-gate.md](audit-gate.md#verdicts-and-blocking)) |
+| `[audit] … not audited — no step gave a verdict` | Every step failed, none is required; the skill was installed | As above |

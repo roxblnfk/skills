@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace LLM\Skills\Config\Mapper;
 
 use Internal\Path;
+use LLM\Skills\Audit\Config\AuditConfigMapper;
 use LLM\Skills\Config\DependencyConfig;
 use LLM\Skills\Config\Exception\MalformedProjectConfig;
 use LLM\Skills\Config\Exception\MalformedSourceEntry;
@@ -66,6 +67,11 @@ final class ProjectConfigMapper
     public const DEPENDENCIES_KEY = 'dependencies';
 
     /**
+     * The audit pipeline skills pass before they are installed.
+     */
+    public const AUDIT_KEY = 'audit';
+
+    /**
      * Legacy keys folded into {@see self::DEPENDENCIES_KEY}, still read
      * everywhere project config is read and auto-migrated by write-mode
      * commands. Any of these present alongside `dependencies` is fatal.
@@ -118,6 +124,7 @@ final class ProjectConfigMapper
     public const SKILLS_JSON_ONLY_KEYS = [
         self::SOURCES_KEY,
         'clean',
+        self::AUDIT_KEY,
     ];
 
     /**
@@ -527,6 +534,10 @@ final class ProjectConfigMapper
             );
         }
 
+        $audit = $external && \array_key_exists(self::AUDIT_KEY, $skills)
+            ? (new AuditConfigMapper())->map($skills[self::AUDIT_KEY], self::field($prefix, self::AUDIT_KEY))
+            : null;
+
         $pathFromRoot = $this->mapPathFromRoot($skills['path-from-root'] ?? null, $prefix);
 
         // `dependencies` is canonical; `trusted`, `trusted-replace` and
@@ -595,6 +606,7 @@ final class ProjectConfigMapper
             dependencies: $dependencies,
             vendorSources: $vendorSources,
             clean: $clean,
+            audit: $audit,
         );
 
         return new MappedSkillsBlock($config, $usedDeprecatedSourcesKey, $usedDeprecatedDependencyKeys);

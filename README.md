@@ -142,6 +142,7 @@ composer skills:show   [<package>...] [options]   # alias: skills:s
 composer skills:add    <input> [options]          # alias: skills:a
 composer skills:validate [--fetch] [--json]
 composer skills:lint [<path>...] [--json]
+composer skills:audit [<package>...] [--changed|--installed]
 ```
 
 `skills:update` copies skills into the target directory. `skills:show` is read-only — it lists
@@ -158,7 +159,8 @@ skills shipped from `extra.skills.source`, and checks the donors a sync would in
 exits `1` on any error, including two trusted donors shipping one skill name; problems inside
 a donor's skills are warnings, since the project cannot fix them. `skills:lint` checks any skill
 directories against the Agent Skills specification and the rules this plugin installs by,
-printing one finding per line with its fix and exiting `1` on any error.
+printing one finding per line with its fix and exiting `1` on any error. `skills:audit` runs
+the [audit gate](#audit-gate) over the skills a sync would install without installing them.
 
 | Option                | Where  | Description                                                                                                                                                        |
 |-----------------------|--------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -662,6 +664,41 @@ Bare `vendor` without `/` is rejected as ambiguous.
 ### Built-in trusted vendors
 
 Shipped in [`resources/trusted-composer.txt`](resources/trusted-composer.txt); extended by PR. Other registries (npm, go) will ship their own per-ecosystem files when the corresponding local providers land — see [`spec-remote.md`](spec-remote.md) §8.
+
+
+## Audit gate
+
+Trust goes by package name. To check what a trusted donor actually ships, add an `audit`
+block to `skills.json`: every new or changed skill then passes its steps before a sync
+writes it. A blocked skill is not installed, its existing copy stays, and the run exits `1`.
+
+```json
+{
+    "audit": {
+        "steps": [
+            { "type": "rules", "words": ["internal-only"] },
+            { "type": "skills-sh", "providers": ["agent-trust-hub", "snyk", "socket"] },
+            { "type": "command", "run": ["claude", "-p", "--output-format", "json"], "required": true }
+        ],
+        "fail-on": "fail",
+        "exclude": ["my-vendor/*"]
+    }
+}
+```
+
+- `rules` — offline: built-in security checks (hidden Unicode, pipe-to-shell, secret reads,
+  prompt-injection phrasing, binaries) plus the project's own regular expressions and words.
+- `command` — any program, typically an LLM agent CLI, run in the skill directory; it prints
+  a JSON verdict.
+- `skills-sh` — verdicts the skills.sh security partners published for the skill; only public
+  GitHub repositories are looked up.
+
+Verdicts (`pass` < `unknown` < `warn` < `fail`) are cached in `skills-audit.cache.json`, keyed by
+skill content, so an unchanged skill is never audited twice; commit the file to share verdicts
+with the team. A step that cannot answer is a failure, not a verdict: it blocks only when the
+step is `required`. In CI, `command` and `skills-sh` steps use cached verdicts unless
+`"run-in-ci": true`. The full reference ships in the bundled `llm-skills` skill
+(`references/audit-gate.md`).
 
 
 ## Donor sources

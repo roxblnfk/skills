@@ -39,6 +39,8 @@ final class SyncOptions
      *         copying, `false` replaces only the skills the run writes, `null` (default) defers to
      *         the `skills.json` `clean` key. {@see isScoped()} narrows what a scoped run is
      *         allowed to delete.
+     * @param AuditOnly|null $auditOnly set by `skills:audit`: the run stops after auditing the
+     *         skills a sync would write, and writes nothing but the audit cache
      *
      * @psalm-mutation-free
      */
@@ -53,6 +55,7 @@ final class SyncOptions
         public readonly bool $autoMigrate = true,
         public readonly ?string $fromFilter = null,
         public readonly ?bool $clean = null,
+        public readonly ?AuditOnly $auditOnly = null,
     ) {}
 
     /**
@@ -113,6 +116,7 @@ final class SyncOptions
             autoMigrate: $this->autoMigrate,
             fromFilter: null,
             clean: $this->clean,
+            auditOnly: $this->auditOnly,
         );
     }
 

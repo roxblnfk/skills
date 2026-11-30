@@ -122,6 +122,9 @@ final class SyncCliDefinition
     }
 
     /**
+     * Options a definition leaves out, as the audit command does with the
+     * write-related ones, take their defaults.
+     *
      * @throws \InvalidArgumentException when a `packages` or `--trust` pattern is malformed
      */
     public static function buildOptions(InputInterface $input): SyncOptions
@@ -137,19 +140,19 @@ final class SyncCliDefinition
         $rawFrom = $input->getOption('from');
         $fromFilter = \is_string($rawFrom) && $rawFrom !== '' ? $rawFrom : null;
 
-        $aliasOverrides = self::parseAliases($input);
+        $aliasOverrides = $input->hasOption('alias') ? self::parseAliases($input) : null;
 
         return new SyncOptions(
             packageFilters: self::parsePatterns($rawPackages, 'package argument'),
             extraTrusted: self::parsePatterns($rawTrust, '--trust option'),
             targetOverride: $targetOverride,
             interactive: $input->isInteractive(),
-            dryRun: (bool) $input->getOption('dry-run'),
+            dryRun: $input->hasOption('dry-run') && (bool) $input->getOption('dry-run'),
             discovery: FlagPair::negativeWins($input, 'discovery', 'no-discovery'),
             aliasOverrides: $aliasOverrides,
             fromFilter: $fromFilter,
             // Both at once skips the clean: it deletes no skill the run does not write.
-            clean: FlagPair::negativeWins($input, 'clean', 'no-clean'),
+            clean: $input->hasOption('clean') ? FlagPair::negativeWins($input, 'clean', 'no-clean') : null,
         );
     }
 

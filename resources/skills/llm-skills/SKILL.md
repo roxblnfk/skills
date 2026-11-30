@@ -25,7 +25,8 @@ validating and auditing skills, finding new ones, and writing good ones.
   `.claude/skills` and `.cursor/skills` are links to the target, so each agent sees the
   same set.
 - **Trust** decides which donors are copied at all. It goes by package name; skill content
-  is not reviewed, and a trusted donor's new release lands on the next `composer update`.
+  is not reviewed, and a trusted donor's new release lands on the next `composer update` —
+  unless an **audit gate** in `skills.json` checks each new or changed skill first.
 - Configuration lives in `skills.json` (committed, team-wide) with an optional
   `skills.local.json` layered on top (git-ignored, personal).
 
@@ -47,6 +48,7 @@ Read only the file for the branch at hand.
 | README "Agent skills" section for a package that ships skills — yours or another's | [references/readme.md](references/readme.md) |
 | Why a donor is or is not trusted; trust a vendor, package or source; lock trust down | [references/security.md](references/security.md) |
 | Review a third-party skill before trusting it; security scanners | [references/audit.md](references/audit.md) |
+| Audit skills automatically before they are installed (`audit` in `skills.json`, rules, LLM command, skills.sh); `skills:audit`; `[audit-blocked]` | [references/audit-gate.md](references/audit-gate.md) |
 | Find a skill for a need | [references/discovery.md](references/discovery.md) |
 | Write, edit or improve a skill; frontmatter rules | [references/authoring.md](references/authoring.md) |
 | A `[skip]`, `[conflict]`, `[link-failed]` or other message to explain; a skill that did not arrive | [references/troubleshooting.md](references/troubleshooting.md) |
@@ -58,8 +60,7 @@ Deterministic checks, run from the project root; each accepts `--help` and `--js
 | Command | Checks |
 |---|---|
 | `composer skills:validate [--fetch]` | The project, for CI: its config, the skills it ships, and the donors and skills a sync would install |
-| `composer skills:lint [PATH...]` | Skill structure and frontmatter against the Agent Skills spec and the plugin's own rules |
-| `php <this-skill>/scripts/check-project.php [--root=DIR]` | `skills.json` / `skills.local.json`, git hygiene of target and aliases, a package's skills source layout |
+| `composer skills:lint [PATH...]` | Skill structure and frontmatter against the Agent Skills spec and the plugin's own rules || `php <this-skill>/scripts/check-project.php [--root=DIR]` | `skills.json` / `skills.local.json`, git hygiene of target and aliases, a package's skills source layout |
 | `php <this-skill>/scripts/scan-skill.php PATH...` | Security pre-screen of third-party skills: hidden Unicode, pipe-to-shell, secret reads, injection phrasing, binaries |
 
 Run `check-project.php` before changing configuration and `skills:validate` after; run
